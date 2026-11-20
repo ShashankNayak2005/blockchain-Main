@@ -15,10 +15,13 @@ import {
   ArrowDown,
   Cpu,
   Layers,
-  Key
+  Key,
+  UserPlus,
+  Users
 } from "lucide-react";
 import fileService from "../services/file.service";
 import { DownloadVerificationModal } from "../components/DownloadVerificationModal";
+import { ShareModal } from "../components/ShareModal";
 
 export const FileDetailsPage = () => {
   const { fileId } = useParams();
@@ -29,20 +32,23 @@ export const FileDetailsPage = () => {
   const [error, setError] = useState("");
   const [copiedField, setCopiedField] = useState("");
   const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+
+  const fetchDetails = async () => {
+    try {
+      setLoading(true);
+      const res = await fileService.getFile(fileId);
+      if (res.success && res.data) {
+        setFileDetails(res.data);
+      }
+    } catch (err) {
+      setError(err.message || "Failed to load file details.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchDetails = async () => {
-      try {
-        const res = await fileService.getFile(fileId);
-        if (res.success && res.data) {
-          setFileDetails(res.data);
-        }
-      } catch (err) {
-        setError(err.message || "Failed to load file details.");
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchDetails();
   }, [fileId]);
 
@@ -83,6 +89,15 @@ export const FileDetailsPage = () => {
         </Link>
 
         <div className="flex items-center gap-3">
+          {fileDetails.isOwner && (
+            <button
+              onClick={() => setShowShareModal(true)}
+              className="px-4 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm shadow-indigo-950/40"
+            >
+              <UserPlus className="w-4 h-4 text-indigo-400" />
+              <span>Share Access</span>
+            </button>
+          )}
           <Link
             to={`/files/${fileDetails.fileId}/verify`}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors"
@@ -156,7 +171,7 @@ export const FileDetailsPage = () => {
             <ArrowDown className="w-4 h-4 text-emerald-400 animate-bounce" />
 
             <div className="w-full p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center font-bold text-emerald-300">
-              Ethereum Blockchain Storage
+              Ethereum Blockchain Storage (Hash & Enveloped Key)
             </div>
           </div>
         </div>
@@ -195,7 +210,7 @@ export const FileDetailsPage = () => {
             <ArrowDown className="w-4 h-4 text-emerald-400" />
 
             <div className="w-full p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-center font-bold text-cyan-300">
-              Unwrap Protected AES Key
+              Retrieve & Unwrap On-Chain AES Key
             </div>
             <ArrowDown className="w-4 h-4 text-cyan-400" />
 
@@ -234,9 +249,28 @@ export const FileDetailsPage = () => {
               <span className="text-slate-400">Owner Identity</span>
               <span className="font-mono text-cyan-300">{fileDetails.owner?.name} ({fileDetails.owner?.email})</span>
             </div>
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-1 border-b border-slate-800/50">
               <span className="text-slate-400">Uploaded On</span>
               <span className="font-mono text-slate-200">{new Date(fileDetails.createdAt).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center py-1">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Shared With</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-indigo-300">
+                  {fileDetails.sharedWith?.length || 0} user{fileDetails.sharedWith?.length === 1 ? "" : "s"}
+                </span>
+                {fileDetails.isOwner && (
+                  <button
+                    onClick={() => setShowShareModal(true)}
+                    className="text-[11px] text-cyan-400 hover:text-cyan-300 font-semibold underline ml-1 cursor-pointer"
+                  >
+                    Manage
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -303,6 +337,14 @@ export const FileDetailsPage = () => {
           onClose={() => setShowDownloadModal(false)}
         />
       )}
+
+      {/* Share Access Modal */}
+      <ShareModal
+        file={fileDetails}
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        onAccessChanged={fetchDetails}
+      />
     </div>
   );
 };

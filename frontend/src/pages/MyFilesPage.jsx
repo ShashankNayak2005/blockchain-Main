@@ -10,10 +10,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
-  Loader2
+  Loader2,
+  UserPlus,
+  Users
 } from "lucide-react";
 import fileService from "../services/file.service";
 import { DownloadVerificationModal } from "../components/DownloadVerificationModal";
+import { ShareModal } from "../components/ShareModal";
 
 export const MyFilesPage = () => {
   const [files, setFiles] = useState([]);
@@ -21,6 +24,7 @@ export const MyFilesPage = () => {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedDownloadFile, setSelectedDownloadFile] = useState(null);
+  const [selectedShareFile, setSelectedShareFile] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
   const fetchFiles = async (page = 1, searchQuery = "") => {
@@ -120,12 +124,20 @@ export const MyFilesPage = () => {
                           <FileText className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 max-w-xs">
-                          <Link
-                            to={`/files/${file.fileId}`}
-                            className="font-semibold text-slate-200 hover:text-cyan-300 transition-colors truncate block"
-                          >
-                            {file.originalFileName}
-                          </Link>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Link
+                              to={`/files/${file.fileId}`}
+                              className="font-semibold text-slate-200 hover:text-cyan-300 transition-colors truncate block"
+                            >
+                              {file.originalFileName}
+                            </Link>
+                            {!file.isOwner && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-1.5 py-0.5 rounded-full font-medium">
+                                <Users className="w-2.5 h-2.5" />
+                                <span>Shared with you</span>
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-slate-500 font-mono truncate">{file.fileId}</p>
                         </div>
                       </div>
@@ -163,6 +175,16 @@ export const MyFilesPage = () => {
                         >
                           Verify
                         </Link>
+
+                        {file.isOwner && (
+                          <button
+                            onClick={() => setSelectedShareFile(file)}
+                            title="Share Document"
+                            className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20 transition-colors"
+                          >
+                            <UserPlus className="w-4 h-4" />
+                          </button>
+                        )}
 
                         <button
                           onClick={() => setSelectedDownloadFile(file)}
@@ -223,6 +245,16 @@ export const MyFilesPage = () => {
         <DownloadVerificationModal
           file={selectedDownloadFile}
           onClose={() => setSelectedDownloadFile(null)}
+        />
+      )}
+
+      {/* Share Access Modal */}
+      {selectedShareFile && (
+        <ShareModal
+          file={selectedShareFile}
+          isOpen={!!selectedShareFile}
+          onClose={() => setSelectedShareFile(null)}
+          onAccessChanged={() => fetchFiles(pagination.page, search)}
         />
       )}
     </div>

@@ -12,6 +12,9 @@ describe("IPFS Storage Service Unit Tests (Mocked API)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.PINATA_JWT = "mock_valid_pinata_jwt_token_12345";
+    if (ipfsService._localBufferCache) {
+      ipfsService._localBufferCache.clear();
+    }
   });
 
   afterAll(() => {

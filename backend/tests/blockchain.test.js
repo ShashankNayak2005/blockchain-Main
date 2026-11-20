@@ -10,7 +10,7 @@ describe("Blockchain Service Unit & Integration Tests", () => {
   const tamperedSha256Hash = "a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e";
 
   beforeAll(() => {
-    process.env.CONTRACT_ADDRESS = process.env.CONTRACT_ADDRESS || "0x2Ac72c0435e2867F38DA308821f03c4d65154Cd4";
+    process.env.CONTRACT_ADDRESS = process.env.CONTRACT_ADDRESS || "0xAa2B05BC76e29aD054c09BdE8dfd41CFD575656D";
     process.env.BLOCKCHAIN_RPC_URL = process.env.BLOCKCHAIN_RPC_URL || process.env.SEPOLIA_RPC_URL || "http://127.0.0.1:8545";
   });
 
@@ -71,22 +71,36 @@ describe("Blockchain Service Unit & Integration Tests", () => {
         return;
       }
 
-      // Step A: Register file on blockchain
+      // Step A: Register file on blockchain with on-chain enveloped AES key package
+      const mockKeyPackage = {
+        encryptedAesKey: "4a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b",
+        keyIv: "0102030405060708090a0b0c",
+        keyAuthTag: "aabbccddeeff00112233445566778899",
+        fileIv: "1112131415161718191a1b1c",
+        fileAuthTag: "99887766554433221100ffeeddccbbaa"
+      };
+
       const regResult = await blockchainService.registerFileOnBlockchain(
         mockFileId,
         mockIpfsCid,
-        mockSha256Hash
+        mockSha256Hash,
+        mockKeyPackage
       );
 
       expect(regResult.success).toBe(true);
       expect(regResult.transactionHash).toBeDefined();
       expect(regResult.transactionHash.startsWith("0x")).toBe(true);
 
-      // Step B: Fetch record from blockchain
+      // Step B: Fetch record from blockchain (verifying on-chain AES key parameters)
       const record = await blockchainService.getFileFromBlockchain(mockFileId);
       expect(record.fileId).toBe(mockFileId);
       expect(record.ipfsCid).toBe(mockIpfsCid);
       expect(record.sha256Hash).toBe(mockSha256Hash);
+      expect(record.encryptedAesKey).toBe(mockKeyPackage.encryptedAesKey);
+      expect(record.keyIv).toBe(mockKeyPackage.keyIv);
+      expect(record.keyAuthTag).toBe(mockKeyPackage.keyAuthTag);
+      expect(record.fileIv).toBe(mockKeyPackage.fileIv);
+      expect(record.fileAuthTag).toBe(mockKeyPackage.fileAuthTag);
       expect(record.exists).toBe(true);
 
       // Step C: Verify matching hash (Pre-decryption Integrity Verification)

@@ -30,15 +30,16 @@ class BlockchainService {
   }
 
   /**
-   * Registers file metadata and SHA-256 hash on the Ethereum blockchain.
+   * Registers file metadata, SHA-256 hash, and enveloped AES key parameters on the Ethereum blockchain.
    * 
    * @param {string} fileId - Public unique file UUID
    * @param {string} ipfsCid - IPFS Content Identifier
    * @param {string} sha256Hash - 64-character SHA-256 digest of encrypted PDF
-   * @param {string} [owner] - Optional registrant identifier
+   * @param {object|string} [keyDataOrOwner] - Key package object { encryptedAesKey, keyIv, keyAuthTag, fileIv, fileAuthTag } or legacy owner string
+   * @param {object} [optionalKeyData] - Key package if owner was passed as 4th argument
    * @returns {Promise<{ success: boolean, transactionHash: string, blockNumber: number, fileId: string, ipfsCid: string, sha256Hash: string }>}
    */
-  async registerFileOnBlockchain(fileId, ipfsCid, sha256Hash, owner = null) {
+  async registerFileOnBlockchain(fileId, ipfsCid, sha256Hash, keyDataOrOwner = null, optionalKeyData = null) {
     // Input Validation
     if (!fileId || typeof fileId !== "string" || fileId.trim().length === 0) {
       throw new BadRequestError("Valid fileId is required for blockchain registration.");
@@ -56,11 +57,45 @@ class BlockchainService {
     const cleanIpfsCid = ipfsCid.trim();
     const cleanSha256Hash = sha256Hash.trim();
 
+    // Determine key package from parameters
+    let keyPackage = {};
+    if (keyDataOrOwner && typeof keyDataOrOwner === "object") {
+      keyPackage = keyDataOrOwner;
+    } else if (optionalKeyData && typeof optionalKeyData === "object") {
+      keyPackage = optionalKeyData;
+    }
+
+    const encryptedAesKey = (keyPackage.encryptedAesKey || "").trim();
+    const keyIv = (keyPackage.keyIv || "").trim();
+    const keyAuthTag = (keyPackage.keyAuthTag || "").trim();
+    const fileIv = (keyPackage.fileIv || keyPackage.iv || "").trim();
+    const fileAuthTag = (keyPackage.fileAuthTag || keyPackage.authTag || "").trim();
+
     try {
       const contract = this.getContract();
 
-      // Invoke registerFile smart contract function
-      const tx = await contract.registerFile(cleanFileId, cleanIpfsCid, cleanSha256Hash);
+      let tx;
+      // If encrypted key data is provided, invoke the 8-parameter registerFile
+      if (encryptedAesKey) {
+        tx = await contract["registerFile(string,string,string,string,string,string,string,string)"](
+          cleanFileId,
+          cleanIpfsCid,
+          cleanSha256Hash,
+          encryptedAesKey,
+          keyIv,
+          keyAuthTag,
+          fileIv,
+          fileAuthTag
+        );
+      } else {
+        // Fallback to legacy 3-parameter overload
+        tx = await contract["registerFile(string,string,string)"](
+          cleanFileId,
+          cleanIpfsCid,
+          cleanSha256Hash
+        );
+      }
+
       const receipt = await tx.wait();
 
       return {
@@ -94,10 +129,10 @@ class BlockchainService {
   }
 
   /**
-   * Retrieves an on-chain file record.
+   * Retrieves an on-chain file record including enveloped AES key parameters.
    * 
    * @param {string} fileId - Public unique file UUID
-   * @returns {Promise<{ fileId: string, ipfsCid: string, sha256Hash: string, owner: string, timestamp: number, exists: boolean }>}
+   * @returns {Promise<{ fileId: string, ipfsCid: string, sha256Hash: string, encryptedAesKey: string, keyIv: string, keyAuthTag: string, fileIv: string, fileAuthTag: string, owner: string, timestamp: number, exists: boolean }>}
    */
   async getFileFromBlockchain(fileId) {
     if (!fileId || typeof fileId !== "string" || fileId.trim().length === 0) {
@@ -112,11 +147,16 @@ class BlockchainService {
 
       return {
         fileId: cleanFileId,
-        ipfsCid: record[0],
-        sha256Hash: record[1],
-        owner: record[2],
-        timestamp: Number(record[3]),
-        exists: record[4]
+        ipfsCid: record[0] !== undefined ? record[0] : record.ipfsCid,
+        sha256Hash: record[1] !== undefined ? record[1] : record.sha256Hash,
+        encryptedAesKey: record[2] !== undefined ? record[2] : record.encryptedAesKey || "",
+        keyIv: record[3] !== undefined ? record[3] : record.keyIv || "",
+        keyAuthTag: record[4] !== undefined ? record[4] : record.keyAuthTag || "",
+        fileIv: record[5] !== undefined ? record[5] : record.fileIv || "",
+        fileAuthTag: record[6] !== undefined ? record[6] : record.fileAuthTag || "",
+        owner: record[7] !== undefined ? record[7] : record.owner,
+        timestamp: Number(record[8] !== undefined ? record[8] : (record.timestamp || 0)),
+        exists: record[9] !== undefined ? Boolean(record[9]) : Boolean(record.exists)
       };
     } catch (error) {
       console.error(`❌ Blockchain lookup failed for fileId [${cleanFileId}]:`, error.message);
@@ -181,8 +221,8 @@ class BlockchainService {
   }
 
   // Aliases for backwards compatibility
-  async registerFileOnChain(fileId, ipfsCid, sha256Hash) {
-    return this.registerFileOnBlockchain(fileId, ipfsCid, sha256Hash);
+  async registerFileOnChain(fileId, ipfsCid, sha256Hash, keyPackage = null) {
+    return this.registerFileOnBlockchain(fileId, ipfsCid, sha256Hash, keyPackage);
   }
 
   async getOnChainFile(fileId) {

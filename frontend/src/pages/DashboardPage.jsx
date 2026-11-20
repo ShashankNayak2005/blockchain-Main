@@ -57,7 +57,7 @@ export const DashboardPage = () => {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
-      
+
       {/* Top Main Banner */}
       <div className="p-8 rounded-3xl bg-gradient-to-r from-cyan-950/60 via-slate-900 to-slate-900 border border-slate-800 shadow-2xl relative overflow-hidden">
         <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -65,7 +65,7 @@ export const DashboardPage = () => {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold uppercase tracking-wider">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>COLLEGE ENGINEERING PROJECT DEMONSTRATION</span>
+              <span>SECURE YOUR DATA WITH CIPHERCHAIN </span>
             </div>
             <h1 className="text-3xl font-black text-slate-100 tracking-tight">SECURE FILE SHARING</h1>
             <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">

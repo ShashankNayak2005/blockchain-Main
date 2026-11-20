@@ -1,2 +1,2 @@
-// Components Entry Point
-export {};
+export { DownloadVerificationModal } from "./DownloadVerificationModal";
+export { ShareModal } from "./ShareModal";

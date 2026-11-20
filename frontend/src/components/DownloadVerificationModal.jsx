@@ -7,7 +7,7 @@ const STEPS = [
   { id: 2, label: "Generating SHA-256 hash digest", icon: Cpu },
   { id: 3, label: "Checking Ethereum Blockchain registry", icon: Database },
   { id: 4, label: "Comparing SHA-256 payload hash", icon: ShieldCheck },
-  { id: 5, label: "Retrieving protected key from database", icon: Lock },
+  { id: 5, label: "Retrieving protected key from blockchain", icon: Lock },
   { id: 6, label: "Decrypting payload using AES-256-GCM", icon: Lock },
   { id: 7, label: "Downloading original PDF document", icon: FileDown }
 ];

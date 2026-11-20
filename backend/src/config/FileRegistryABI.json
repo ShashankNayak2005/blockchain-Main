@@ -45,6 +45,12 @@
         "type": "string"
       },
       {
+        "indexed": false,
+        "internalType": "string",
+        "name": "encryptedAesKey",
+        "type": "string"
+      },
+      {
         "indexed": true,
         "internalType": "address",
         "name": "owner",
@@ -91,6 +97,31 @@
       {
         "internalType": "string",
         "name": "sha256Hash",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "encryptedAesKey",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "keyIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "keyAuthTag",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "fileIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "fileAuthTag",
         "type": "string"
       },
       {
@@ -152,6 +183,45 @@
         "type": "string"
       }
     ],
+    "name": "getFileKeyData",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "encryptedAesKey",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "keyIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "keyAuthTag",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "fileIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "fileAuthTag",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "_fileId",
+        "type": "string"
+      }
+    ],
     "name": "getFileOwner",
     "outputs": [
       {
@@ -197,6 +267,54 @@
       {
         "internalType": "string",
         "name": "_sha256Hash",
+        "type": "string"
+      }
+    ],
+    "name": "registerFile",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "_fileId",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_ipfsCid",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_sha256Hash",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_encryptedAesKey",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_keyIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_keyAuthTag",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_fileIv",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_fileAuthTag",
         "type": "string"
       }
     ],

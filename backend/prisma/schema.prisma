@@ -37,11 +37,11 @@ model File {
   ownerId            String
   ipfsCid            String
   sha256Hash         String
-  encryptedAesKey    String       @db.Text
-  iv                 String
-  authTag            String
-  keyIv              String
-  keyAuthTag         String
+  encryptedAesKey    String?      @db.Text
+  iv                 String?
+  authTag            String?
+  keyIv              String?
+  keyAuthTag         String?
   blockchainTxHash   String
   blockchainRecordId String?
   createdAt          DateTime     @default(now())

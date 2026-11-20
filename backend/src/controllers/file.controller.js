@@ -155,6 +155,69 @@ async function resetTamper(req, res, next) {
   }
 }
 
+async function shareFile(req, res, next) {
+  try {
+    const fileId = req.params.fileId || req.params.id;
+    const ownerId = req.user.id;
+    const recipientEmail = req.body.recipientEmail || req.body.email;
+
+    const result = await fileService.shareFile({
+      fileId,
+      ownerId,
+      recipientEmail
+    });
+
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result.data
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function revokeFileAccess(req, res, next) {
+  try {
+    const fileId = req.params.fileId || req.params.id;
+    const ownerId = req.user.id;
+    const targetUserId = req.params.userId || req.body.userId || req.body.targetUserId;
+
+    const result = await fileService.revokeFileAccess({
+      fileId,
+      ownerId,
+      targetUserId
+    });
+
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result.data
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getFileSharedUsers(req, res, next) {
+  try {
+    const fileId = req.params.fileId || req.params.id;
+    const userId = req.user.id;
+
+    const result = await fileService.getFileSharedUsers({
+      fileId,
+      userId
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   uploadFile,
   downloadFile,
@@ -163,5 +226,8 @@ module.exports = {
   deleteFile,
   verifyFile,
   simulateTamper,
-  resetTamper
+  resetTamper,
+  shareFile,
+  revokeFileAccess,
+  getFileSharedUsers
 };

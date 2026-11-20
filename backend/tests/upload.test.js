@@ -76,7 +76,7 @@ describe("Complete PDF Upload Pipeline & Security Integration Tests", () => {
     const mockTxHash = `0x${Date.now()}1234567890abcdef`;
 
     jest.spyOn(ipfsService, "uploadEncryptedFile").mockResolvedValueOnce(mockCid);
-    jest.spyOn(blockchainService, "registerFileOnBlockchain").mockResolvedValueOnce({
+    const registerSpy = jest.spyOn(blockchainService, "registerFileOnBlockchain").mockResolvedValueOnce({
       success: true,
       transactionHash: mockTxHash,
       blockNumber: 100
@@ -107,15 +107,23 @@ describe("Complete PDF Upload Pipeline & Security Integration Tests", () => {
     expect(data.SERVER_MASTER_KEY).toBeUndefined();
     expect(data.BLOCKCHAIN_PRIVATE_KEY).toBeUndefined();
 
-    // Verify DB persistence
+    // Verify DB persistence (Zero keys in MySQL database!)
     const dbRecord = await prisma.file.findUnique({
       where: { fileId: data.fileId }
     });
 
     expect(dbRecord).not.toBeNull();
-    expect(dbRecord.encryptedAesKey).toBeDefined();
-    expect(dbRecord.encryptedAesKey).not.toBe("");
+    expect(dbRecord.encryptedAesKey).toBeNull();
     expect(dbRecord.ownerId).toBe(userId);
+
+    // Verify blockchain registration was invoked with the enveloped AES key package
+    expect(registerSpy).toHaveBeenCalled();
+    const passedKeyData = registerSpy.mock.calls[0][3];
+    expect(passedKeyData.encryptedAesKey).toBeDefined();
+    expect(passedKeyData.keyIv).toBeDefined();
+    expect(passedKeyData.keyAuthTag).toBeDefined();
+    expect(passedKeyData.fileIv).toBeDefined();
+    expect(passedKeyData.fileAuthTag).toBeDefined();
   });
 
   it("5. Should handle IPFS failure safely and NOT persist database or blockchain record", async () => {

@@ -76,6 +76,38 @@ class FileService {
   }
 
   /**
+   * Grants file access to another registered user by email address.
+   * 
+   * @param {string} fileId - Public file UUID
+   * @param {string} recipientEmail - Recipient user email
+   */
+  async shareFile(fileId, recipientEmail) {
+    const response = await api.post(`/files/${fileId}/share`, { recipientEmail });
+    return response.data;
+  }
+
+  /**
+   * Revokes file access from a specific user.
+   * 
+   * @param {string} fileId - Public file UUID
+   * @param {string} userId - Target user UUID to revoke
+   */
+  async revokeFileAccess(fileId, userId) {
+    const response = await api.delete(`/files/${fileId}/share/${userId}`);
+    return response.data;
+  }
+
+  /**
+   * Fetches list of users who have been granted access to this file.
+   * 
+   * @param {string} fileId - Public file UUID
+   */
+  async getSharedUsers(fileId) {
+    const response = await api.get(`/files/${fileId}/shared-users`);
+    return response.data;
+  }
+
+  /**
    * DEMO UTILITY: Simulates 1-byte file payload corruption on IPFS for demonstration purposes.
    * 
    * @param {string} fileId - Public file UUID

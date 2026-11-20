@@ -7,7 +7,10 @@ const {
   deleteFile,
   verifyFile,
   simulateTamper,
-  resetTamper
+  resetTamper,
+  shareFile,
+  revokeFileAccess,
+  getFileSharedUsers
 } = require("../controllers/file.controller");
 const {
   authenticateUser,
@@ -35,6 +38,11 @@ router.get("/:fileId/download", authenticateUser, authorizeFileAccess, downloadF
 
 // Delete File Endpoint (Owner Only)
 router.delete("/:fileId", authenticateUser, authorizeOwner, deleteFile);
+
+// Access Control / Sharing Endpoints
+router.post("/:fileId/share", authenticateUser, authorizeOwner, shareFile);
+router.delete("/:fileId/share/:userId", authenticateUser, authorizeOwner, revokeFileAccess);
+router.get("/:fileId/shared-users", authenticateUser, authorizeFileAccess, getFileSharedUsers);
 
 // DEMO & TESTING UTILITY: Simulate 1-byte IPFS payload corruption (Owner Only)
 router.post("/:fileId/simulate-tamper", authenticateUser, authorizeOwner, simulateTamper);

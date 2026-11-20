@@ -1,8 +1,8 @@
 {
   "contractName": "FileRegistry",
-  "address": "0x2Ac72c0435e2867F38DA308821f03c4d65154Cd4",
+  "address": "0xAa2B05BC76e29aD054c09BdE8dfd41CFD575656D",
   "network": "sepolia",
   "chainId": "11155111",
   "deployer": "0x588b0397a9263379d88de8c54BC6ae061c1af236",
-  "deployedAt": "2026-10-06T17:39:14.029Z"
+  "deployedAt": "2026-11-20T10:10:28.810Z"
 }

@@ -48,11 +48,16 @@ describe("Complete Blockchain Tamper-Detection Demonstration Automated Test", ()
       return mockCid;
     });
 
-    jest.spyOn(blockchainService, "registerFileOnBlockchain").mockImplementation(async (fileId, ipfsCid, sha256Hash, owner) => {
+    jest.spyOn(blockchainService, "registerFileOnBlockchain").mockImplementation(async (fileId, ipfsCid, sha256Hash, keyPackage) => {
       jest.spyOn(blockchainService, "getOnChainFile").mockResolvedValue({
         ipfsCid: mockCid,
         sha256Hash,
-        owner,
+        encryptedAesKey: keyPackage?.encryptedAesKey || "",
+        keyIv: keyPackage?.keyIv || "",
+        keyAuthTag: keyPackage?.keyAuthTag || "",
+        fileIv: keyPackage?.fileIv || "",
+        fileAuthTag: keyPackage?.fileAuthTag || "",
+        owner: userId,
         timestamp: Math.floor(Date.now() / 1000),
         exists: true
       });

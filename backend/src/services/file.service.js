@@ -45,10 +45,24 @@ class FileService {
       throw new AppError(`Failed to store encrypted payload on IPFS: ${ipfsErr.message}`, ipfsErr.statusCode || 502, "IPFS_UPLOAD_FAILED");
     }
 
-    // Step 7: Register file metadata and SHA-256 hash on Ethereum blockchain
+    // Step 7: Wrap per-file AES key using SERVER_MASTER_KEY (Envelope Key Protection)
+    const { encryptedAesKey, keyIv, keyAuthTag } = encryptionService.wrapFileKey(fileKey);
+
+    // Step 8: Register file metadata, SHA-256 hash, AND enveloped AES key on Ethereum blockchain
     let blockchainTxHash;
     try {
-      const bcReceipt = await blockchainService.registerFileOnBlockchain(fileId, ipfsCid, sha256Hash, ownerId);
+      const bcReceipt = await blockchainService.registerFileOnBlockchain(
+        fileId,
+        ipfsCid,
+        sha256Hash,
+        {
+          encryptedAesKey,
+          keyIv,
+          keyAuthTag,
+          fileIv,
+          fileAuthTag
+        }
+      );
       blockchainTxHash = bcReceipt.transactionHash;
     } catch (bcErr) {
       console.error(`❌ Blockchain Registration Pipeline Failure [fileId: ${fileId}]. Initiating IPFS rollback unpin...`, bcErr.message);
@@ -63,10 +77,7 @@ class FileService {
       throw new AppError(`Blockchain document registration failed: ${bcErr.message}`, bcErr.statusCode || 502, "BLOCKCHAIN_REGISTRATION_FAILED");
     }
 
-    // Step 8: Wrap per-file AES key using SERVER_MASTER_KEY (Envelope Key Protection)
-    const { encryptedAesKey, keyIv, keyAuthTag } = encryptionService.wrapFileKey(fileKey);
-
-    // Step 9: Store file record & protected key parameters in MySQL database
+    // Step 9: Store file metadata in MySQL database (AES key & IVs stored on BLOCKCHAIN, NOT in database!)
     let fileRecord;
     try {
       fileRecord = await prisma.file.create({
@@ -78,11 +89,7 @@ class FileService {
           ownerId,
           ipfsCid,
           sha256Hash,
-          encryptedAesKey,
-          iv: fileIv,
-          authTag: fileAuthTag,
-          keyIv,
-          keyAuthTag,
+          // Zero key storage in database: encryptedAesKey, iv, authTag, keyIv, keyAuthTag are on blockchain
           blockchainTxHash,
           blockchainRecordId: fileId
         }
@@ -198,27 +205,37 @@ class FileService {
       );
     }
 
-    // 9. Hashes match 100%! Unwrap per-file AES key using SERVER_MASTER_KEY
+    // 9. Hashes match 100%! Retrieve enveloped AES key and IV parameters from Blockchain
+    const encryptedAesKey = onChainRecord.encryptedAesKey || fileRecord.encryptedAesKey;
+    const keyIv = onChainRecord.keyIv || fileRecord.keyIv;
+    const keyAuthTag = onChainRecord.keyAuthTag || fileRecord.keyAuthTag;
+    const fileIv = onChainRecord.fileIv || fileRecord.iv;
+    const fileAuthTag = onChainRecord.fileAuthTag || fileRecord.authTag;
+
+    if (!encryptedAesKey || !keyIv || !keyAuthTag) {
+      throw new AppError("CRITICAL SECURITY ERROR: Encrypted AES key parameters missing on blockchain.", 500, "BLOCKCHAIN_KEY_MISSING");
+    }
+
     let unwrappedFileKey;
     try {
       unwrappedFileKey = encryptionService.unwrapFileKey(
-        fileRecord.encryptedAesKey,
-        fileRecord.keyIv,
-        fileRecord.keyAuthTag
+        encryptedAesKey,
+        keyIv,
+        keyAuthTag
       );
     } catch (keyErr) {
       console.error(`❌ Key unwrapping failed for file [${fileRecord.fileId}]:`, keyErr.message);
       throw new AppError("Failed to unwrap encryption key using Server Master Key.", 500, "KEY_UNWRAP_FAILED");
     }
 
-    // 10. Decrypt PDF payload using AES-256-GCM with payload IV and AuthTag
+    // 10. Decrypt PDF payload using AES-256-GCM with payload IV and AuthTag from blockchain
     let decryptedPdfBuffer;
     try {
       decryptedPdfBuffer = encryptionService.decryptFile(
         encryptedBuffer,
         unwrappedFileKey,
-        fileRecord.iv,
-        fileRecord.authTag
+        fileIv,
+        fileAuthTag
       );
     } catch (decryptErr) {
       console.error(`❌ PDF Decryption failed for file [${fileRecord.fileId}]:`, decryptErr.message);
@@ -365,7 +382,9 @@ class FileService {
             sha256Hash: onChainState.sha256Hash,
             owner: onChainState.owner,
             timestamp: onChainState.timestamp,
-            exists: onChainState.exists
+            exists: onChainState.exists,
+            hasOnChainKey: Boolean(onChainState.encryptedAesKey),
+            keyStorage: onChainState.encryptedAesKey ? "BLOCKCHAIN" : "DATABASE"
           }
         : null,
       createdAt: fileRecord.createdAt,
@@ -537,6 +556,206 @@ class FileService {
       message: "Reset tamper simulation. Restored pristine IPFS payload.",
       fileId: fileRecord.fileId,
       ipfsCid: fileRecord.ipfsCid
+    };
+  }
+
+  /**
+   * Grants file access to another registered user by email address.
+   */
+  async shareFile({ fileId, ownerId, recipientEmail }) {
+    if (!fileId) {
+      throw new BadRequestError("File ID is required to share file.");
+    }
+
+    if (!recipientEmail || typeof recipientEmail !== "string") {
+      throw new BadRequestError("Valid recipient email is required.");
+    }
+
+    const cleanEmail = recipientEmail.trim().toLowerCase();
+
+    // 1. Locate file record
+    const fileRecord = await prisma.file.findFirst({
+      where: {
+        OR: [{ id: fileId }, { fileId: fileId }]
+      }
+    });
+
+    if (!fileRecord) {
+      throw new NotFoundError(`File [${fileId}] not found.`);
+    }
+
+    // 2. Authorize file owner
+    if (fileRecord.ownerId !== ownerId) {
+      throw new ForbiddenError("Access denied: Only the file owner can share this document.");
+    }
+
+    // 3. Find recipient user
+    const recipientUser = await prisma.user.findUnique({
+      where: { email: cleanEmail }
+    });
+
+    if (!recipientUser) {
+      throw new NotFoundError(`User with email "${cleanEmail}" was not found. Recipient must have an active account.`);
+    }
+
+    if (recipientUser.id === ownerId) {
+      throw new BadRequestError("Cannot share file with yourself. You are already the document owner.");
+    }
+
+    // 4. Check if already granted
+    const existingGrant = await prisma.fileAccess.findUnique({
+      where: {
+        fileId_userId: {
+          fileId: fileRecord.id,
+          userId: recipientUser.id
+        }
+      }
+    });
+
+    if (existingGrant) {
+      return {
+        success: true,
+        message: `File is already shared with ${recipientUser.email}`,
+        alreadyShared: true,
+        data: {
+          accessId: existingGrant.id,
+          userId: recipientUser.id,
+          name: recipientUser.name,
+          email: recipientUser.email,
+          createdAt: existingGrant.createdAt
+        }
+      };
+    }
+
+    // 5. Create new FileAccess grant
+    const newGrant = await prisma.fileAccess.create({
+      data: {
+        fileId: fileRecord.id,
+        userId: recipientUser.id,
+        grantedBy: ownerId
+      }
+    });
+
+    return {
+      success: true,
+      message: `File access granted to ${recipientUser.email} successfully`,
+      data: {
+        accessId: newGrant.id,
+        userId: recipientUser.id,
+        name: recipientUser.name,
+        email: recipientUser.email,
+        createdAt: newGrant.createdAt
+      }
+    };
+  }
+
+  /**
+   * Revokes file access from a specific user.
+   */
+  async revokeFileAccess({ fileId, ownerId, targetUserId }) {
+    if (!fileId) {
+      throw new BadRequestError("File ID is required.");
+    }
+
+    if (!targetUserId) {
+      throw new BadRequestError("Target user identifier or email is required to revoke access.");
+    }
+
+    const fileRecord = await prisma.file.findFirst({
+      where: {
+        OR: [{ id: fileId }, { fileId: fileId }]
+      }
+    });
+
+    if (!fileRecord) {
+      throw new NotFoundError(`File [${fileId}] not found.`);
+    }
+
+    if (fileRecord.ownerId !== ownerId) {
+      throw new ForbiddenError("Access denied: Only the file owner can revoke file access.");
+    }
+
+    const existingGrant = await prisma.fileAccess.findFirst({
+      where: {
+        fileId: fileRecord.id,
+        OR: [
+          { userId: targetUserId },
+          { user: { email: targetUserId.trim().toLowerCase() } }
+        ]
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } }
+      }
+    });
+
+    if (!existingGrant) {
+      throw new NotFoundError("Access grant not found for this user.");
+    }
+
+    await prisma.fileAccess.delete({
+      where: { id: existingGrant.id }
+    });
+
+    return {
+      success: true,
+      message: `File access revoked from ${existingGrant.user.email} successfully`,
+      data: {
+        revokedUserId: existingGrant.user.id,
+        revokedEmail: existingGrant.user.email
+      }
+    };
+  }
+
+  /**
+   * Retrieves list of users who have been granted access to this file.
+   */
+  async getFileSharedUsers({ fileId, userId }) {
+    const fileRecord = await prisma.file.findFirst({
+      where: {
+        OR: [{ id: fileId }, { fileId: fileId }]
+      }
+    });
+
+    if (!fileRecord) {
+      throw new NotFoundError(`File [${fileId}] not found.`);
+    }
+
+    const isOwner = fileRecord.ownerId === userId;
+    let hasGrant = false;
+
+    if (!isOwner) {
+      const grant = await prisma.fileAccess.findUnique({
+        where: {
+          fileId_userId: { fileId: fileRecord.id, userId }
+        }
+      });
+      hasGrant = !!grant;
+    }
+
+    if (!isOwner && !hasGrant) {
+      throw new ForbiddenError("Access denied: You do not have permission to view shared users for this file.");
+    }
+
+    const accessRules = await prisma.fileAccess.findMany({
+      where: { fileId: fileRecord.id },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        grantor: { select: { id: true, name: true, email: true } }
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    return {
+      fileId: fileRecord.fileId,
+      isOwner,
+      sharedUsers: accessRules.map((rule) => ({
+        accessId: rule.id,
+        userId: rule.user.id,
+        name: rule.user.name,
+        email: rule.user.email,
+        grantedAt: rule.createdAt,
+        grantedBy: rule.grantor
+      }))
     };
   }
 }

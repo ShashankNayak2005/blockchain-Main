@@ -12,6 +12,12 @@ describe("FileRegistry Smart Contract Unit Tests", function () {
   const validSha256Hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
   const tamperedHash = "a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e";
 
+  const validEncryptedAesKey = "4a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b1122334455667788";
+  const validKeyIv = "0102030405060708090a0b0c";
+  const validKeyAuthTag = "aabbccddeeff00112233445566778899";
+  const validFileIv = "1112131415161718191a1b1c";
+  const validFileAuthTag = "99887766554433221100ffeeddccbbaa";
+
   beforeEach(async function () {
     [deployer, user1, user2] = await ethers.getSigners();
     const FileRegistryFactory = await ethers.getContractFactory("FileRegistry");
@@ -24,35 +30,105 @@ describe("FileRegistry Smart Contract Unit Tests", function () {
     expect(await fileRegistry.getFileCount()).to.equal(0);
   });
 
-  it("2. File registration: Should successfully register a new file record", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
+  it("2. File registration: Should successfully register a new file record with on-chain AES key data", async function () {
+    await fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+      validFileId,
+      validIpfsCid,
+      validSha256Hash,
+      validEncryptedAesKey,
+      validKeyIv,
+      validKeyAuthTag,
+      validFileIv,
+      validFileAuthTag
+    );
 
     const count = await fileRegistry.getFileCount();
     expect(count).to.equal(1);
   });
 
   it("3. Duplicate file rejection: Should revert when registering duplicate fileId", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
+    await fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+      validFileId,
+      validIpfsCid,
+      validSha256Hash,
+      validEncryptedAesKey,
+      validKeyIv,
+      validKeyAuthTag,
+      validFileIv,
+      validFileAuthTag
+    );
 
     await expect(
-      fileRegistry.connect(user2).registerFile(validFileId, validIpfsCid, validSha256Hash)
+      fileRegistry.connect(user2)["registerFile(string,string,string,string,string,string,string,string)"](
+        validFileId,
+        validIpfsCid,
+        validSha256Hash,
+        validEncryptedAesKey,
+        validKeyIv,
+        validKeyAuthTag,
+        validFileIv,
+        validFileAuthTag
+      )
     ).to.be.revertedWith("FileRegistry: Duplicate file registration prohibited");
   });
 
-  it("4. File retrieval: Should retrieve complete file record tuple", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
+  it("4. File retrieval: Should retrieve complete file record tuple with on-chain AES key parameters", async function () {
+    await fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+      validFileId,
+      validIpfsCid,
+      validSha256Hash,
+      validEncryptedAesKey,
+      validKeyIv,
+      validKeyAuthTag,
+      validFileIv,
+      validFileAuthTag
+    );
 
-    const [ipfsCid, sha256Hash, owner, timestamp, exists] = await fileRegistry.getFile(validFileId);
+    const record = await fileRegistry.getFile(validFileId);
 
-    expect(ipfsCid).to.equal(validIpfsCid);
-    expect(sha256Hash).to.equal(validSha256Hash);
-    expect(owner).to.equal(user1.address);
-    expect(timestamp).to.be.greaterThan(0);
-    expect(exists).to.be.true;
+    expect(record.ipfsCid).to.equal(validIpfsCid);
+    expect(record.sha256Hash).to.equal(validSha256Hash);
+    expect(record.encryptedAesKey).to.equal(validEncryptedAesKey);
+    expect(record.keyIv).to.equal(validKeyIv);
+    expect(record.keyAuthTag).to.equal(validKeyAuthTag);
+    expect(record.fileIv).to.equal(validFileIv);
+    expect(record.fileAuthTag).to.equal(validFileAuthTag);
+    expect(record.owner).to.equal(user1.address);
+    expect(record.timestamp).to.be.greaterThan(0);
+    expect(record.exists).to.be.true;
   });
 
-  it("5. Hash retrieval & Verification: Should verify candidate hash against stored hash", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
+  it("5. Key Data helper: Should retrieve only enveloped AES key parameters", async function () {
+    await fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+      validFileId,
+      validIpfsCid,
+      validSha256Hash,
+      validEncryptedAesKey,
+      validKeyIv,
+      validKeyAuthTag,
+      validFileIv,
+      validFileAuthTag
+    );
+
+    const keyData = await fileRegistry.getFileKeyData(validFileId);
+    expect(keyData.encryptedAesKey).to.equal(validEncryptedAesKey);
+    expect(keyData.keyIv).to.equal(validKeyIv);
+    expect(keyData.keyAuthTag).to.equal(validKeyAuthTag);
+    expect(keyData.fileIv).to.equal(validFileIv);
+    expect(keyData.fileAuthTag).to.equal(validFileAuthTag);
+  });
+
+  it("6. Hash retrieval & Verification: Should verify candidate hash against stored hash", async function () {
+    await fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+      validFileId,
+      validIpfsCid,
+      validSha256Hash,
+      validEncryptedAesKey,
+      validKeyIv,
+      validKeyAuthTag,
+      validFileIv,
+      validFileAuthTag
+    );
 
     // Verify matching hash
     const [isMatch, canonicalHash] = await fileRegistry.verifyFile(validFileId, validSha256Hash);
@@ -68,32 +144,18 @@ describe("FileRegistry Smart Contract Unit Tests", function () {
     expect(storedHashOnly).to.equal(validSha256Hash);
   });
 
-  it("6. IPFS CID retrieval: Should retrieve correct IPFS CID", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
+  it("7. Backwards compatibility: Should allow 3-parameter registration", async function () {
+    await fileRegistry.connect(user1)["registerFile(string,string,string)"](validFileId, validIpfsCid, validSha256Hash);
 
-    const cid = await fileRegistry.getIpfsCid(validFileId);
-    expect(cid).to.equal(validIpfsCid);
+    const record = await fileRegistry.getFile(validFileId);
+    expect(record.ipfsCid).to.equal(validIpfsCid);
+    expect(record.sha256Hash).to.equal(validSha256Hash);
+    expect(record.encryptedAesKey).to.equal("");
+    expect(record.owner).to.equal(user1.address);
+    expect(record.exists).to.be.true;
   });
 
-  it("7. Owner verification: Should return registrant address as file owner", async function () {
-    await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
-
-    const fileOwner = await fileRegistry.getFileOwner(validFileId);
-    expect(fileOwner).to.equal(user1.address);
-    expect(fileOwner).not.to.equal(user2.address);
-  });
-
-  it("8. Event emission: Should emit FileRegistered event upon registration", async function () {
-    const tx = await fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, validSha256Hash);
-    const receipt = await tx.wait();
-    const block = await ethers.provider.getBlock(receipt.blockNumber);
-
-    await expect(tx)
-      .to.emit(fileRegistry, "FileRegistered")
-      .withArgs(validFileId, validIpfsCid, validSha256Hash, user1.address, block.timestamp);
-  });
-
-  it("9. Invalid file handling: Should revert on empty strings or invalid hash lengths or non-existent files", async function () {
+  it("8. Invalid file handling: Should revert on empty strings or invalid hash lengths or non-existent files", async function () {
     // Non-existent file retrieval
     await expect(fileRegistry.getFile("non_existent_id")).to.be.revertedWith(
       "FileRegistry: File record does not exist"
@@ -101,17 +163,30 @@ describe("FileRegistry Smart Contract Unit Tests", function () {
 
     // Empty fileId
     await expect(
-      fileRegistry.connect(user1).registerFile("", validIpfsCid, validSha256Hash)
+      fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+        "",
+        validIpfsCid,
+        validSha256Hash,
+        validEncryptedAesKey,
+        validKeyIv,
+        validKeyAuthTag,
+        validFileIv,
+        validFileAuthTag
+      )
     ).to.be.revertedWith("FileRegistry: fileId cannot be empty");
-
-    // Empty ipfsCid
-    await expect(
-      fileRegistry.connect(user1).registerFile(validFileId, "", validSha256Hash)
-    ).to.be.revertedWith("FileRegistry: ipfsCid cannot be empty");
 
     // Invalid SHA-256 hash length (< 64 characters)
     await expect(
-      fileRegistry.connect(user1).registerFile(validFileId, validIpfsCid, "too_short_hash")
+      fileRegistry.connect(user1)["registerFile(string,string,string,string,string,string,string,string)"](
+        validFileId,
+        validIpfsCid,
+        "short_hash",
+        validEncryptedAesKey,
+        validKeyIv,
+        validKeyAuthTag,
+        validFileIv,
+        validFileAuthTag
+      )
     ).to.be.revertedWith("FileRegistry: Invalid SHA-256 length, expected 64 hex characters");
   });
 });

@@ -69,10 +69,15 @@ describe("Complete PDF Download Pipeline & Tamper Verification Integration Tests
       }
     });
 
-    // Mock Blockchain & IPFS for default test state
+    // Mock Blockchain & IPFS for default test state (including on-chain AES key package)
     jest.spyOn(blockchainService, "getOnChainFile").mockResolvedValue({
       ipfsCid,
       sha256Hash,
+      encryptedAesKey,
+      keyIv,
+      keyAuthTag,
+      fileIv,
+      fileAuthTag,
       owner: ownerId,
       timestamp: Math.floor(Date.now() / 1000),
       exists: true
@@ -276,5 +281,55 @@ describe("Complete PDF Download Pipeline & Tamper Verification Integration Tests
     expect(res.body.error.code).toBe("DECRYPTION_FAILED");
 
     await prisma.file.delete({ where: { id: corruptTagFile.id } });
+  });
+
+  it("11. Pure On-Chain Key Storage: Successfully downloads and decrypts when database record has NULL key fields", async () => {
+    // Generate fresh file payload and on-chain keys
+    const freshFileKey = encryptionService.generateFileKey();
+    const { encryptedBuffer, iv: freshIv, authTag: freshAuthTag } = encryptionService.encryptFile(samplePdfBuffer, freshFileKey);
+    const freshHash = hashService.calculateSHA256(encryptedBuffer);
+    const { encryptedAesKey: freshWrappedKey, keyIv: freshKeyIv, keyAuthTag: freshKeyAuthTag } = encryptionService.wrapFileKey(freshFileKey);
+
+    const onChainOnlyFile = await prisma.file.create({
+      data: {
+        fileId: `file_chain_only_${Date.now()}`,
+        originalFileName: "OnChain_Key_File.pdf",
+        fileSize: BigInt(encryptedBuffer.length),
+        ownerId,
+        ipfsCid: `QmOnChainKeyCid_${Date.now()}`,
+        sha256Hash: freshHash,
+        // NULL key columns in MySQL - keys live on blockchain!
+        encryptedAesKey: null,
+        iv: null,
+        authTag: null,
+        keyIv: null,
+        keyAuthTag: null,
+        blockchainTxHash: "0xabcdef"
+      }
+    });
+
+    jest.spyOn(blockchainService, "getOnChainFile").mockResolvedValueOnce({
+      ipfsCid: onChainOnlyFile.ipfsCid,
+      sha256Hash: freshHash,
+      encryptedAesKey: freshWrappedKey,
+      keyIv: freshKeyIv,
+      keyAuthTag: freshKeyAuthTag,
+      fileIv: freshIv,
+      fileAuthTag: freshAuthTag,
+      owner: ownerId,
+      timestamp: Math.floor(Date.now() / 1000),
+      exists: true
+    });
+
+    jest.spyOn(ipfsService, "downloadEncryptedFile").mockResolvedValueOnce(encryptedBuffer);
+
+    const res = await request(app)
+      .get(`/api/files/${onChainOnlyFile.fileId}/download`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.equals(samplePdfBuffer)).toBe(true);
+
+    await prisma.file.delete({ where: { id: onChainOnlyFile.id } });
   });
 });
