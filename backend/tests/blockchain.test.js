@@ -44,6 +44,18 @@ describe("Blockchain Service Unit & Integration Tests", () => {
       await expect(blockchainService.verifyFileHash("file_1", "")).rejects.toThrow("SHA-256 hash is required");
     });
 
+    it("Should automatically upgrade superseded V1 CONTRACT_ADDRESS to V2 deployment address", () => {
+      const prevAddr = process.env.CONTRACT_ADDRESS;
+      process.env.CONTRACT_ADDRESS = "0x2Ac72c0435e2867F38DA308821f03c4d65154Cd4";
+      try {
+        const config = getBlockchainConfig();
+        expect(config.contractAddress).toBe("0xAa2B05BC76e29aD054c09BdE8dfd41CFD575656D");
+        expect(config.legacyContractAddress).toBe("0x2Ac72c0435e2867F38DA308821f03c4d65154Cd4");
+      } finally {
+        process.env.CONTRACT_ADDRESS = prevAddr;
+      }
+    });
+
     it("SECURITY CHECK: BLOCKCHAIN_PRIVATE_KEY must never be logged or returned in DTOs", () => {
       const config = getBlockchainConfig();
       const stringifiedConfig = JSON.stringify(config);

@@ -2,6 +2,11 @@ const { ethers } = require("ethers");
 const { getBlockchainConfig } = require("../../config/ethers");
 const { AppError, BadRequestError, NotFoundError } = require("../../utils/errors");
 
+const LEGACY_V1_ABI = [
+  "function getFile(string _fileId) external view returns (string ipfsCid, string sha256Hash, address owner, uint256 timestamp, bool exists)",
+  "function verifyFile(string _fileId, string _candidateHash) external view returns (bool isMatch, string canonicalHash)"
+];
+
 class BlockchainService {
   constructor() {
     this._contractInstance = null;
@@ -26,6 +31,47 @@ class BlockchainService {
       return this._contractInstance;
     } catch (err) {
       throw new AppError(`Failed to instantiate Ethers contract: ${err.message}`, 500, "CONTRACT_INIT_FAILED");
+    }
+  }
+
+  /**
+   * Returns legacy V1 contract instance (read-only) for files uploaded prior to V2 migration.
+   */
+  _getLegacyContract(overrideAddress = null) {
+    const { provider, legacyContractAddress } = getBlockchainConfig();
+    const targetAddress = (overrideAddress || legacyContractAddress || "").trim();
+    if (!targetAddress) return null;
+    return new ethers.Contract(targetAddress, LEGACY_V1_ABI, provider);
+  }
+
+  /**
+   * Attempts to retrieve a file record from the legacy V1 contract if missing on V2.
+   */
+  async _tryGetLegacyFile(cleanFileId, overrideAddress = null) {
+    try {
+      const legacyContract = this._getLegacyContract(overrideAddress);
+      if (!legacyContract) return null;
+
+      const record = await legacyContract.getFile(cleanFileId);
+      const exists = record[4] !== undefined ? Boolean(record[4]) : Boolean(record.exists);
+      if (!exists) return null;
+
+      return {
+        fileId: cleanFileId,
+        ipfsCid: record[0] !== undefined ? record[0] : record.ipfsCid,
+        sha256Hash: record[1] !== undefined ? record[1] : record.sha256Hash,
+        encryptedAesKey: "",
+        keyIv: "",
+        keyAuthTag: "",
+        fileIv: "",
+        fileAuthTag: "",
+        owner: record[2] !== undefined ? record[2] : record.owner,
+        timestamp: Number(record[3] !== undefined ? record[3] : (record.timestamp || 0)),
+        exists: true,
+        isLegacyContract: true
+      };
+    } catch (_) {
+      return null;
     }
   }
 
@@ -121,6 +167,13 @@ class BlockchainService {
 
       if (error.message && error.message.includes("execution reverted")) {
         const revertReason = error.reason || error.message;
+        if (revertReason === "require(false)" || error.message.includes("no data present")) {
+          throw new AppError(
+            "Smart contract reverted without reason (require(false)). Verify CONTRACT_ADDRESS points to the V2 FileRegistry contract (0xAa2B05BC76e29aD054c09BdE8dfd41CFD575656D).",
+            502,
+            "BLOCKCHAIN_TX_REVERTED"
+          );
+        }
         throw new AppError(`Blockchain transaction reverted: ${revertReason}`, 400, "BLOCKCHAIN_TX_REVERTED");
       }
 
@@ -159,9 +212,24 @@ class BlockchainService {
         exists: record[9] !== undefined ? Boolean(record[9]) : Boolean(record.exists)
       };
     } catch (error) {
+      const isMissing = error.message && (error.message.includes("does not exist") || error.message.includes("record not found"));
+      const isAbiMismatch = error.code === "BAD_DATA" || (error.message && error.message.includes("could not decode result data"));
+
+      if (isMissing || isAbiMismatch) {
+        // Fallback: Check legacy V1 contract (and active contract with V1 ABI if BAD_DATA occurred)
+        const { contractAddress, legacyContractAddress } = getBlockchainConfig();
+        const legacyRecord =
+          (await this._tryGetLegacyFile(cleanFileId, legacyContractAddress)) ||
+          (isAbiMismatch && contractAddress ? await this._tryGetLegacyFile(cleanFileId, contractAddress) : null);
+
+        if (legacyRecord) {
+          return legacyRecord;
+        }
+      }
+
       console.error(`❌ Blockchain lookup failed for fileId [${cleanFileId}]:`, error.message);
 
-      if (error.message && (error.message.includes("does not exist") || error.message.includes("record not found"))) {
+      if (isMissing) {
         throw new NotFoundError(`File record [${cleanFileId}] not found on blockchain.`);
       }
 
@@ -209,6 +277,26 @@ class BlockchainService {
         verifiedAt: new Date().toISOString()
       };
     } catch (error) {
+      if (error.message && error.message.includes("does not exist")) {
+        try {
+          const legacyContract = this._getLegacyContract();
+          if (legacyContract) {
+            const legacyRes = await legacyContract.verifyFile(cleanFileId, cleanDownloadedHash);
+            const isMatch = legacyRes[0] === true;
+            return {
+              isVerified: isMatch,
+              matches: isMatch,
+              fileId: cleanFileId,
+              downloadedHash: cleanDownloadedHash,
+              blockchainHash: legacyRes[1],
+              verifiedAt: new Date().toISOString()
+            };
+          }
+        } catch (_) {
+          // Proceed to NotFoundError
+        }
+      }
+
       console.error(`❌ On-chain hash verification failed for fileId [${cleanFileId}]:`, error.message);
 
       if (error instanceof AppError) throw error;

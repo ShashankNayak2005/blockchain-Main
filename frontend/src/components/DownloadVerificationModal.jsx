@@ -15,6 +15,7 @@ const STEPS = [
 export const DownloadVerificationModal = ({ file, onClose }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [status, setStatus] = useState("running"); // 'running' | 'success' | 'failed'
+  const [errorTitle, setErrorTitle] = useState("✗ File Integrity Verification Failed");
   const [errorMessage, setErrorMessage] = useState("");
   const [hashes, setHashes] = useState({ downloaded: null, blockchain: null });
 
@@ -35,17 +36,14 @@ export const DownloadVerificationModal = ({ file, onClose }) => {
         // Step 3 & 4: Checking blockchain & Hash verification
         if (!isMounted) return;
         setCurrentStep(3);
-        
-        let verifyRes;
-        try {
-          verifyRes = await fileService.verifyFile(file.fileId);
-          setHashes({
-            downloaded: verifyRes.data.currentFileHash,
-            blockchain: verifyRes.data.blockchainHash
-          });
-        } catch (vErr) {
-          console.warn("Pre-check verification error:", vErr);
-        }
+
+        const verifyRes = await fileService.verifyFile(file.fileId);
+        if (!isMounted) return;
+
+        setHashes({
+          downloaded: verifyRes.data.currentFileHash,
+          blockchain: verifyRes.data.blockchainHash
+        });
 
         await new Promise((r) => setTimeout(r, 400));
 
@@ -54,6 +52,7 @@ export const DownloadVerificationModal = ({ file, onClose }) => {
 
         if (verifyRes && verifyRes.data && !verifyRes.data.verified) {
           setStatus("failed");
+          setErrorTitle("✗ File Integrity Verification Failed");
           setErrorMessage("File integrity verification failed. The file may have been modified or corrupted.");
           return;
         }
@@ -96,9 +95,11 @@ export const DownloadVerificationModal = ({ file, onClose }) => {
         if (!isMounted) return;
         setStatus("failed");
 
-        if (error.status === 409) {
+        if (error.status === 409 || error.code === "INTEGRITY_VERIFICATION_FAILED") {
+          setErrorTitle("✗ File Integrity Verification Failed");
           setErrorMessage("File integrity verification failed. The file may have been modified or corrupted.");
         } else {
+          setErrorTitle("✗ Secure Download Failed");
           setErrorMessage(error.message || "Failed to complete secure download pipeline.");
         }
       }
@@ -179,7 +180,7 @@ export const DownloadVerificationModal = ({ file, onClose }) => {
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-center gap-3">
             <ShieldAlert className="w-6 h-6 text-rose-400 flex-shrink-0" />
             <div>
-              <p className="font-semibold text-sm">✗ File Integrity Verification Failed</p>
+              <p className="font-semibold text-sm">{errorTitle}</p>
               <p className="text-xs text-rose-300/80">{errorMessage}</p>
             </div>
           </div>

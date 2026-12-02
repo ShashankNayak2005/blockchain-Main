@@ -36,7 +36,7 @@ api.interceptors.request.use(
 // Response interceptor: Global Error Normalizer (401, 403, 404, 413, 500, Network Error)
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     if (!error.response) {
       // Network failure or backend server unreachable
       return Promise.reject({
@@ -45,7 +45,19 @@ api.interceptors.response.use(
       });
     }
 
-    const { status, data } = error.response;
+    const { status } = error.response;
+    let data = error.response.data;
+
+    // Parse JSON payload when failed request used responseType: "blob" (e.g. file download)
+    if (typeof Blob !== "undefined" && data instanceof Blob) {
+      try {
+        const text = await data.text();
+        data = JSON.parse(text);
+      } catch (_) {
+        data = null;
+      }
+    }
+
     let customMessage = data?.error?.message || data?.message;
 
     switch (status) {

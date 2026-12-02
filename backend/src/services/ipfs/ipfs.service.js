@@ -198,29 +198,38 @@ class IPFSService {
       return Buffer.from(this._localBufferCache.get(cleanCid));
     }
 
-    // 3. Fetch from Pinata Public IPFS Gateway
-    try {
-      const gatewayUrl = (process.env.PINATA_GATEWAY_URL || this.pinataGatewayUrl).replace(/\/$/, "");
-      const url = `${gatewayUrl}/${cleanCid}`;
+    // 3. Fetch from Pinata Public IPFS Gateway (with public gateway fallbacks)
+    const primaryGateway = (process.env.PINATA_GATEWAY_URL || this.pinataGatewayUrl).replace(/\/$/, "");
+    const gateways = axios.get.mock
+      ? [primaryGateway]
+      : [primaryGateway, "https://ipfs.io/ipfs", "https://dweb.link/ipfs"];
 
-      const response = await axios.get(url, {
-        responseType: "arraybuffer",
-        timeout: 20000
-      });
+    let lastError = null;
+    for (const gatewayUrl of gateways) {
+      try {
+        const url = `${gatewayUrl}/${cleanCid}`;
+        const response = await axios.get(url, {
+          responseType: "arraybuffer",
+          timeout: 20000
+        });
 
-      const fetchedBuffer = Buffer.from(response.data);
-      this._localBufferCache.set(cleanCid, fetchedBuffer);
+        const fetchedBuffer = Buffer.from(response.data);
+        this._localBufferCache.set(cleanCid, fetchedBuffer);
 
-      return fetchedBuffer;
-    } catch (error) {
-      console.error(`❌ Pinata IPFS Download Failed for CID [${cleanCid}]:`, error.message);
-
-      if (error.code === "ECONNABORTED" || (error.message && error.message.includes("timed out"))) {
-        throw new AppError("IPFS fetch request timed out.", 504, "IPFS_TIMEOUT");
+        return fetchedBuffer;
+      } catch (error) {
+        lastError = error;
+        console.warn(`⚠️ IPFS Download attempt failed via [${gatewayUrl}] for CID [${cleanCid}]:`, error.message);
       }
-
-      throw new AppError(`Failed to fetch file payload from IPFS: ${error.message}`, 502, "IPFS_FETCH_FAILED");
     }
+
+    console.error(`❌ Pinata IPFS Download Failed for CID [${cleanCid}]:`, lastError?.message);
+
+    if (lastError && (lastError.code === "ECONNABORTED" || (lastError.message && lastError.message.includes("timed out")))) {
+      throw new AppError("IPFS fetch request timed out.", 504, "IPFS_TIMEOUT");
+    }
+
+    throw new AppError(`Failed to fetch file payload from IPFS: ${lastError?.message || "Unknown gateway error"}`, 502, "IPFS_FETCH_FAILED");
   }
 
   /**

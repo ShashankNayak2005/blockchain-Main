@@ -2,6 +2,8 @@ const { ethers } = require("ethers");
 const path = require("path");
 const fs = require("fs");
 
+const LEGACY_V1_CONTRACT_ADDRESS = "0x2Ac72c0435e2867F38DA308821f03c4d65154Cd4";
+
 /**
  * Initializes and exports Ethers.js provider, wallet, and contract instance configuration.
  */
@@ -22,11 +24,14 @@ function getBlockchainConfig() {
   const formattedPrivateKey = privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
   const wallet = new ethers.Wallet(formattedPrivateKey, provider);
 
-  // Resolve contract address
+  // Resolve contract address (auto-upgrade from local placeholder or superseded V1 contract if V2 artifact exists)
   let contractAddress = process.env.CONTRACT_ADDRESS;
   const deploymentJsonPath = path.resolve(__dirname, "./contract-deployment.json");
+  const isSupersededV1 =
+    contractAddress &&
+    contractAddress.trim().toLowerCase() === LEGACY_V1_CONTRACT_ADDRESS.toLowerCase();
 
-  if ((!contractAddress || contractAddress.startsWith("0x5FbDB")) && fs.existsSync(deploymentJsonPath)) {
+  if ((!contractAddress || contractAddress.startsWith("0x5FbDB") || isSupersededV1) && fs.existsSync(deploymentJsonPath)) {
     try {
       const deployData = JSON.parse(fs.readFileSync(deploymentJsonPath, "utf-8"));
       if (deployData.address) {
@@ -36,6 +41,10 @@ function getBlockchainConfig() {
       // Ignore read errors
     }
   }
+
+  const legacyContractAddress = (
+    process.env.LEGACY_CONTRACT_ADDRESS || LEGACY_V1_CONTRACT_ADDRESS
+  ).trim();
 
   // Resolve contract ABI
   let abi = [];
@@ -52,6 +61,7 @@ function getBlockchainConfig() {
     provider,
     wallet,
     contractAddress,
+    legacyContractAddress,
     abi,
     rpcUrl
   };
